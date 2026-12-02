@@ -1431,20 +1431,11 @@ internal static class Program
             return;
         }
 
-        int nameWidth = "Прізвище та ім'я".Length;
-        int rankWidth = "Розряд".Length;
-        int sportWidth = "Вид спорту".Length;
+        PrintAthleteHeader();
         for (int i = 0; i < count; i++)
         {
-            if (names[i].Length > nameWidth) nameWidth = names[i].Length;
-            if (ranks[i].Length > rankWidth) rankWidth = ranks[i].Length;
-            if (CategoryName(sportIds[i]).Length > sportWidth) sportWidth = CategoryName(sportIds[i]).Length;
-        }
-
-        Console.WriteLine($"\n{ "№",4}  {"Прізвище та ім'я".PadRight(nameWidth)}  {"Рік",5}  {"Вид спорту".PadRight(sportWidth)}  {"Розряд".PadRight(rankWidth)}  {"Вступ",10}  {"Трен./тиж.",10}");
-        for (int i = 0; i < count; i++)
-        {
-            Console.WriteLine($"{ids[i],4}  {names[i].PadRight(nameWidth)}  {birthYears[i],5}  {CategoryName(sportIds[i]).PadRight(sportWidth)}  {ranks[i].PadRight(rankWidth)}  {joinedDates[i]:dd.MM.yyyy}  {trainings[i],10}");
+            PrintAthleteRow(ids[i], names[i], birthYears[i], CategoryName(sportIds[i]),
+                ranks[i], joinedDates[i], trainings[i]);
         }
         Console.WriteLine($"Записів: {count}.");
         Console.WriteLine("Розподіл за віковими групами (приблизний вік: поточний рік мінус рік народження):");
@@ -1463,6 +1454,18 @@ internal static class Program
         return -1;
     }
 
+    // Фіксовані ширини не дозволяють довгим значенням розсувати стовпці.
+    private static void PrintAthleteHeader()
+    {
+        Console.WriteLine($"\n{"№",4}  {Fit("Прізвище та ім'я", 26)}  {"Рік",5}  {Fit("Вид спорту", 24)}  {Fit("Розряд", 20)}  {"Вступ",10}  {"Трен./тиж.",10}");
+    }
+
+    private static void PrintAthleteRow(int id, string name, int year, string sport,
+        string rank, DateTime joined, int trainings)
+    {
+        Console.WriteLine($"{id,4}  {Fit(name, 26)}  {year,5}  {Fit(sport, 24)}  {Fit(rank, 20)}  {joined:dd.MM.yyyy}  {trainings,10}");
+    }
+
     private static void SearchAthletes(int[] ids, string[] names, int[] birthYears, int[] sportIds,
         string[] ranks, DateTime[] joinedDates, int[] trainings, int count)
     {
@@ -1472,7 +1475,7 @@ internal static class Program
             return;
         }
 
-        Console.WriteLine("1 — Пошук за частиною імені чи прізвища");
+        Console.WriteLine("1 — Пошук за текстовими полями");
         Console.WriteLine("2 — Пошук за діапазоном років народження");
         Console.WriteLine("0 — Повернутися до меню");
         Console.Write("Ваш вибір: ");
@@ -1481,18 +1484,29 @@ internal static class Program
 
         if (choice == "1")
         {
-            string? query;
+            Console.WriteLine("1 — Збіг будь-де у полі");
+            Console.WriteLine("2 — Збіг тільки з початку поля");
+            Console.WriteLine("0 — Повернутися до меню");
+            string? mode;
             while (true)
             {
-                Console.Write("Частина імені чи прізвища: ");
-                query = Console.ReadLine();
-                if (query == null) return;
-                query = query.Trim();
-                if (query.Length > 0) break;
-                Console.WriteLine("Помилка: введіть непорожній текст.");
+                Console.Write("Режим пошуку: ");
+                mode = Console.ReadLine()?.Trim();
+                if (mode == null || mode == "0") return;
+                if (mode == "1" || mode == "2") break;
+                Console.WriteLine("Помилка: виберіть 1, 2 або 0.");
+            }
+            Console.Write("Пошуковий запит: ");
+            string? input = Console.ReadLine();
+            if (input == null) return;
+            string query = Normalize(input);
+            if (query.Length == 0)
+            {
+                Console.WriteLine("Нічого шукати.");
+                return;
             }
             PrintSearchResults(ids, names, birthYears, sportIds, ranks, joinedDates, trainings,
-                count, query, 0, 0, true);
+                count, query, 0, 0, true, mode == "2");
         }
         else if (choice == "2")
         {
@@ -1504,33 +1518,42 @@ internal static class Program
                 return;
             }
             PrintSearchResults(ids, names, birthYears, sportIds, ranks, joinedDates, trainings,
-                count, string.Empty, from, to, false);
+                count, string.Empty, from, to, false, false);
         }
         else Console.WriteLine("Помилка: виберіть 1, 2 або 0.");
     }
 
+    private static bool TextMatches(string value, string query, bool fromStart)
+    {
+        value = Normalize(value);
+        return fromStart ? value.StartsWith(query, StringComparison.OrdinalIgnoreCase) :
+            value.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
     private static void PrintSearchResults(int[] ids, string[] names, int[] birthYears, int[] sportIds,
         string[] ranks, DateTime[] joinedDates, int[] trainings, int count,
-        string query, int from, int to, bool byName)
+        string query, int from, int to, bool byText, bool fromStart)
     {
-        int nameWidth = "Прізвище та ім'я".Length;
-        int rankWidth = "Розряд".Length;
-        int sportWidth = "Вид спорту".Length;
-        for (int i = 0; i < count; i++)
-        {
-            if (names[i].Length > nameWidth) nameWidth = names[i].Length;
-            if (ranks[i].Length > rankWidth) rankWidth = ranks[i].Length;
-            if (CategoryName(sportIds[i]).Length > sportWidth) sportWidth = CategoryName(sportIds[i]).Length;
-        }
         int found = 0;
         for (int i = 0; i < count; i++)
         {
-            // Contains у цій роботі чутливий до регістру.
-            bool matches = byName ? names[i].Contains(query) : birthYears[i] >= from && birthYears[i] <= to;
+            string sport = CategoryName(sportIds[i]);
+            bool nameMatch = byText && TextMatches(names[i], query, fromStart);
+            bool sportMatch = byText && TextMatches(sport, query, fromStart);
+            bool rankMatch = byText && TextMatches(ranks[i], query, fromStart);
+            bool matches = byText ? nameMatch || sportMatch || rankMatch :
+                birthYears[i] >= from && birthYears[i] <= to;
             if (!matches) continue;
-            if (found == 0)
-                Console.WriteLine($"\n{"№",4}  {"Прізвище та ім'я".PadRight(nameWidth)}  {"Рік",5}  {"Вид спорту".PadRight(sportWidth)}  {"Розряд".PadRight(rankWidth)}  {"Вступ",10}  {"Трен./тиж.",10}");
-            Console.WriteLine($"{ids[i],4}  {names[i].PadRight(nameWidth)}  {birthYears[i],5}  {CategoryName(sportIds[i]).PadRight(sportWidth)}  {ranks[i].PadRight(rankWidth)}  {joinedDates[i]:dd.MM.yyyy}  {trainings[i],10}");
+            if (found == 0) PrintAthleteHeader();
+            PrintAthleteRow(ids[i], names[i], birthYears[i], sport, ranks[i], joinedDates[i], trainings[i]);
+            if (byText)
+            {
+                string fields = "";
+                if (nameMatch) fields += "прізвище та ім'я";
+                if (sportMatch) fields += (fields.Length > 0 ? ", " : "") + "вид спорту";
+                if (rankMatch) fields += (fields.Length > 0 ? ", " : "") + "розряд";
+                Console.WriteLine($"     Збіг: {fields}.");
+            }
             found++;
         }
         if (found == 0) Console.WriteLine("Записів за цією умовою не знайдено.");
