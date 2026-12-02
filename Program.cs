@@ -1358,7 +1358,7 @@ internal static class Program
         }
 
         Console.WriteLine("\nДОДАВАННЯ ВИХОВАНЦЯ");
-        if (!ReadText("Прізвище та ім'я: ", out string name) ||
+        if (!ReadText("Прізвище та ім'я: ", out string name, true) ||
             !ReadInt("Рік народження: ", 1900, DateTime.Today.Year, out int birthYear) ||
             !ReadCategory(false, 0, out int sportId) ||
             !ReadText("Спортивний розряд: ", out string rank) ||
@@ -1558,7 +1558,7 @@ internal static class Program
 
         Console.WriteLine("Нові значення (порожній Enter залишає поточне). Номер змінити не можна.");
         // Спочатку перевіряємо всі поля, щоб переривання вводу не змінило запис частково.
-        if (!ReadOptionalText("Прізвище та ім'я", names[index], out string name) ||
+        if (!ReadOptionalText("Прізвище та ім'я", names[index], out string name, true) ||
             !ReadOptionalInt("Рік народження", birthYears[index], 1900, DateTime.Today.Year, out int year) ||
             !ReadCategory(true, sportIds[index], out int sportId) ||
             !ReadOptionalText("Спортивний розряд", ranks[index], out string rank) ||
@@ -1577,17 +1577,23 @@ internal static class Program
         Console.WriteLine($"Запис №{id} змінено.");
     }
 
-    private static bool ReadOptionalText(string label, string current, out string value)
+    private static bool ReadOptionalText(string label, string current, out string value, bool isName = false)
     {
         while (true)
         {
             Console.Write($"{label} [{current}]: ");
             string? input = Console.ReadLine();
             if (input == null) { value = current; return false; }
-            input = input.Trim();
+            input = Normalize(input);
             if (input.Length == 0) { value = current; return true; }
-            if (input.Length >= 2) { value = input; return true; }
-            Console.WriteLine("Помилка: введіть щонайменше два символи або натисніть Enter.");
+            if (input.Length >= 2 && (!isName || LooksLikeName(input)))
+            {
+                value = input;
+                return true;
+            }
+            Console.WriteLine(isName ?
+                "Помилка: введіть щонайменше дві літери; дозволені літери, пробіли, дефіс і апостроф." :
+                "Помилка: введіть щонайменше два символи або натисніть Enter.");
         }
     }
 
@@ -1720,16 +1726,49 @@ internal static class Program
         return total;
     }
 
-    private static bool ReadText(string prompt, out string value)
+    // Прибираємо пробіли по краях і стискаємо повторні всередині.
+    private static string Normalize(string? input)
+    {
+        if (input == null) return "";
+        string result = input.Trim();
+        while (result.Contains("  "))
+        {
+            result = result.Replace("  ", " ");
+        }
+        return result;
+    }
+
+    // Довгі значення обрізаємо, короткі доповнюємо до сталої ширини.
+    private static string Fit(string value, int width)
+    {
+        if (value.Length <= width) return value.PadRight(width);
+        return value.Substring(0, width - 1) + "…";
+    }
+
+    private static bool LooksLikeName(string value)
+    {
+        int letters = 0;
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            if (char.IsLetter(c)) letters++;
+            else if (c != ' ' && c != '-' && c != '\'') return false;
+        }
+        return letters >= 2;
+    }
+
+    private static bool ReadText(string prompt, out string value, bool isName = false)
     {
         while (true)
         {
             Console.Write(prompt);
             string? input = Console.ReadLine();
             if (input == null) { value = string.Empty; return false; }
-            value = input.Trim();
-            if (value.Length >= 2) return true;
-            Console.WriteLine("Помилка: введіть щонайменше два символи.");
+            value = Normalize(input);
+            if (value.Length >= 2 && (!isName || LooksLikeName(value))) return true;
+            Console.WriteLine(isName ?
+                "Помилка: введіть щонайменше дві літери; дозволені літери, пробіли, дефіс і апостроф." :
+                "Помилка: введіть щонайменше два символи.");
         }
     }
 
