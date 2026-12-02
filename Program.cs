@@ -1175,9 +1175,9 @@ internal static class Program
         for (int i = 0; i < categoryCount; i++)
         {
             if (onlyActive && !categoryActive[i]) continue;
-            if (!found) Console.WriteLine("Код  Назва  Стан");
+            if (!found) Console.WriteLine($"Код  {Fit("Назва", 26)}  Стан");
             string state = categoryActive[i] ? "активний" : "вимкнений";
-            Console.WriteLine($"{categoryIds[i],3}  {categoryNames[i]}  ({state})");
+            Console.WriteLine($"{categoryIds[i],3}  {Fit(categoryNames[i], 26)}  ({state})");
             found = true;
         }
         if (!found) Console.WriteLine("Активних видів спорту немає.");
@@ -1303,12 +1303,7 @@ internal static class Program
     {
         int rows = grid.GetLength(0);
         int cols = grid.GetLength(1);
-        int labelWidth = "Вид спорту".Length;
-        for (int i = 0; i < rows; i++)
-        {
-            int width = categoryNames[i].Length + (categoryActive[i] ? 0 : " (вимк.)".Length);
-            if (width > labelWidth) labelWidth = width;
-        }
+        const int labelWidth = 26;
         Console.WriteLine(sumTrainings ? "\nСУМА ТРЕНУВАНЬ ЗА ВИДАМИ СПОРТУ ТА МІСЯЦЯМИ ВСТУПУ" :
             "\nКІЛЬКІСТЬ ВИХОВАНЦІВ ЗА ВИДАМИ СПОРТУ ТА МІСЯЦЯМИ ВСТУПУ");
         Console.Write("Вид спорту".PadRight(labelWidth));
@@ -1318,8 +1313,10 @@ internal static class Program
         int grandTotal = 0;
         for (int i = 0; i < rows; i++)
         {
-            string label = categoryNames[i] + (categoryActive[i] ? "" : " (вимк.)");
-            Console.Write(label.PadRight(labelWidth));
+            // Позначку вимкненої категорії зберігаємо видимою навіть для довгої назви.
+            string label = categoryActive[i] ? Fit(categoryNames[i], labelWidth) :
+                Fit(categoryNames[i], labelWidth - " (вимк.)".Length) + " (вимк.)";
+            Console.Write(label);
             int rowTotal = 0;
             for (int j = 0; j < cols; j++)
             {
