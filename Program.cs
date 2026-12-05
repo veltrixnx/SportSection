@@ -7,6 +7,41 @@ internal static class Program
     {
         Run();
     }
+    private const int UserCapacity = 20;
+    private static int[] userIds = new int[UserCapacity];
+    private static string[] logins = new string[UserCapacity];
+    private static int[] hashes = new int[UserCapacity];
+    private static string[] fullNames = new string[UserCapacity];
+    private static string[] roles = new string[UserCapacity];
+    private static bool[] userActive = new bool[UserCapacity];
+    private static int userCount = 0;
+    private static int nextUserId = 1;
+    private static void CreateFirstAdmin()
+    {
+        if (userCount != 0) return;
+        userIds[userCount] = nextUserId++;
+        logins[userCount] = "veltrixnx";
+        hashes[userCount] = PasswordHash("pqlamzcfthn");
+        fullNames[userCount] = "Veltrixnx";
+        roles[userCount] = "адміністратор";
+        userActive[userCount] = true;
+        userCount++;
+        Console.WriteLine("Навчальний адміністратор: логін veltrixnx, пароль pqlamzcfthn.");
+    }
+
+    // Приклад із методички: навчальний відбиток, не криптографічний захист.
+    private static int PasswordHash(string password)
+    {
+        int hash = 7;
+        unchecked
+        {
+            for (int i = 0; i < password.Length; i++)
+            {
+                hash = hash * 31 + (int)password[i];
+            }
+        }
+        return hash;
+    }
 
     private const int Capacity = 100;
     private const int SportCapacity = 20;
