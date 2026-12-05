@@ -15,22 +15,21 @@ internal static class Program
     private static string[] categoryNames = new string[SportCapacity];
     private static bool[] categoryActive = new bool[SportCapacity];
     private static int categoryCount;
-    private static int nextCategoryId;
+    private static int nextCategoryId = 1;
+    // Дані зберігаються між входами, доки програма запущена.
+    private static int[] ids = new int[Capacity];
+    private static string[] names = new string[Capacity];
+    private static int[] birthYears = new int[Capacity];
+    private static int[] sportIds = new int[Capacity];
+    private static string[] ranks = new string[Capacity];
+    private static DateTime[] joinedDates = new DateTime[Capacity];
+    private static int[] trainings = new int[Capacity];
+    private static int count = 0;
+    private static int nextId = 1;
 
     public static void Run()
     {
         Console.OutputEncoding = Encoding.UTF8;
-        categoryCount = 0;
-        nextCategoryId = 1;
-        int[] ids = new int[Capacity];
-        string[] names = new string[Capacity];
-        int[] birthYears = new int[Capacity];
-        int[] sportIds = new int[Capacity];
-        string[] ranks = new string[Capacity];
-        DateTime[] joinedDates = new DateTime[Capacity];
-        int[] trainings = new int[Capacity];
-        int count = 0;
-        int nextId = 1;
 
         while (true)
         {
