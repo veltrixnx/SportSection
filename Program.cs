@@ -5,8 +5,31 @@ internal static class Program
 {
     private static void Main()
     {
-        Run();
+        Console.OutputEncoding = Encoding.UTF8;
+        CreateFirstAdmin();
+        while (true)
+        {
+            Console.WriteLine("\n1 — Увійти");
+            Console.WriteLine("2 — Зареєструватись");
+            Console.WriteLine("0 — Вихід");
+            Console.Write("Ваш вибір: ");
+            string? choice = Console.ReadLine()?.Trim();
+            if (choice == null || choice == "0") return;
+            if (choice == "2") Register();
+            else if (choice == "1")
+            {
+                currentUser = Login();
+                if (currentUser >= 0)
+                {
+                    Console.WriteLine($"Вітаємо, {fullNames[currentUser]}! Роль: {roles[currentUser]}.");
+                    Run();
+                    currentUser = -1;
+                }
+            }
+            else Console.WriteLine("Помилка: виберіть 1, 2 або 0.");
+        }
     }
+
     private const int UserCapacity = 20;
     private static int[] userIds = new int[UserCapacity];
     private static string[] logins = new string[UserCapacity];
@@ -16,6 +39,8 @@ internal static class Program
     private static bool[] userActive = new bool[UserCapacity];
     private static int userCount = 0;
     private static int nextUserId = 1;
+    private static int currentUser = -1;
+
     private static void CreateFirstAdmin()
     {
         if (userCount != 0) return;
@@ -43,6 +68,184 @@ internal static class Program
         return hash;
     }
 
+    // ReadKey(true) приховує символи; Backspace прибирає одну зірочку.
+    private static bool ReadPassword(string prompt, out string password)
+    {
+        password = "";
+        Console.Write(prompt);
+        try
+        {
+            while (true)
+            {
+                ConsoleKeyInfo key = Console.ReadKey(true);
+                if (key.Key == ConsoleKey.Enter)
+                {
+                    Console.WriteLine();
+                    return true;
+                }
+                if (key.Key == ConsoleKey.Backspace)
+                {
+                    if (password.Length > 0)
+                    {
+                        password = password.Substring(0, password.Length - 1);
+                        Console.Write("\b \b");
+                    }
+                    continue;
+                }
+                if (key.Key == ConsoleKey.Escape)
+                {
+                    Console.WriteLine();
+                    password = "";
+                    return false;
+                }
+                if (char.IsControl(key.KeyChar)) continue;
+                password += key.KeyChar;
+                Console.Write("*");
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            Console.WriteLine("\nПароль можна ввести в інтерактивній консолі.");
+            password = "";
+            return false;
+        }
+        catch (System.IO.IOException)
+        {
+            Console.WriteLine("\nВведення пароля перервано.");
+            password = "";
+            return false;
+        }
+    }
+
+    private static bool ReadUserText(string prompt, int minLength, int maxLength, out string value, bool isName = false)
+    {
+        while (true)
+        {
+            Console.Write(prompt);
+            string? input = Console.ReadLine();
+            if (input == null) { value = ""; return false; }
+            value = Normalize(input);
+            if (value.Length < minLength || value.Length > maxLength)
+            {
+                Console.WriteLine($"Введіть від {minLength} до {maxLength} символів.");
+                continue;
+            }
+            if (isName && !LooksLikeName(value))
+            {
+                Console.WriteLine("Введіть щонайменше дві літери; дозволені літери, пробіли, дефіс і апостроф.");
+                continue;
+            }
+            return true;
+        }
+    }
+
+    private static bool Register()
+    {
+        if (userCount >= UserCapacity)
+        {
+            Console.WriteLine("Більше користувачів додати не можна.");
+            return false;
+        }
+        if (!ReadUserText("Логін (3–20 символів): ", 3, 20, out string login)) return false;
+        for (int i = 0; i < userCount; i++)
+        {
+            if (string.Equals(logins[i], login, StringComparison.OrdinalIgnoreCase))
+            {
+                Console.WriteLine("Такий логін уже зайнятий.");
+                return false;
+            }
+        }
+        if (!ReadPassword("Пароль (щонайменше 4 символи; Esc — скасувати): ", out string password)) return false;
+        if (password.Length < 4)
+        {
+            Console.WriteLine("Пароль закороткий.");
+            return false;
+        }
+        if (!ReadUserText("Прізвище та ім'я (2–40 символів): ", 2, 40, out string name, true)) return false;
+        userIds[userCount] = nextUserId++;
+        logins[userCount] = login;
+        hashes[userCount] = PasswordHash(password);
+        fullNames[userCount] = name;
+        roles[userCount] = "користувач";
+        userActive[userCount] = true;
+        userCount++;
+        Console.WriteLine($"Користувача {login} створено. Тепер увійдіть у програму.");
+        return true;
+    }
+
+    private static int Login()
+    {
+        if (!ReadUserText("Логін: ", 1, 20, out string login)) return -1;
+        if (!ReadPassword("Пароль (Esc — скасувати): ", out string password)) return -1;
+        int hash = PasswordHash(password);
+        for (int i = 0; i < userCount; i++)
+        {
+            if (string.Equals(logins[i], login, StringComparison.OrdinalIgnoreCase) &&
+                hashes[i] == hash && userActive[i]) return i;
+        }
+        Console.WriteLine("Неправильний логін або пароль.");
+        return -1;
+    }
+
+    private static bool IsSignedIn()
+    {
+        return currentUser >= 0 && currentUser < userCount && userActive[currentUser];
+    }
+
+    private static bool RequireLogin()
+    {
+        if (IsSignedIn()) return true;
+        Console.WriteLine("Спочатку увійдіть у програму.");
+        return false;
+    }
+
+    private static bool RequireAdmin()
+    {
+        if (IsSignedIn() && roles[currentUser] == "адміністратор") return true;
+        Console.WriteLine("Доступ заборонено: потрібна роль адміністратора.");
+        return false;
+    }
+
+    private static void ChangePassword()
+    {
+        if (!IsSignedIn()) { Console.WriteLine("Спочатку увійдіть у програму."); return; }
+        if (!ReadPassword("Поточний пароль: ", out string current)) return;
+        if (PasswordHash(current) != hashes[currentUser])
+        {
+            Console.WriteLine("Неправильний поточний пароль.");
+            return;
+        }
+        if (!ReadPassword("Новий пароль: ", out string next)) return;
+        if (next.Length < 4) { Console.WriteLine("Пароль закороткий."); return; }
+        if (!ReadPassword("Повторіть новий пароль: ", out string repeated)) return;
+        if (next != repeated) { Console.WriteLine("Нові паролі не збігаються."); return; }
+        hashes[currentUser] = PasswordHash(next);
+        Console.WriteLine("Пароль змінено.");
+    }
+
+    // Пара char у UTF-16 може представляти одну кодову позицію Unicode.
+    private static void AnalyzeText()
+    {
+        if (!IsSignedIn()) { Console.WriteLine("Спочатку увійдіть у програму."); return; }
+        Console.Write("Введіть текст для досліду: ");
+        string? text = Console.ReadLine();
+        if (text == null) return;
+        Console.WriteLine("Символ  Код Unicode  Байтів UTF-8");
+        int symbols = 0;
+        for (int i = 0; i < text.Length; i++)
+        {
+            int length = char.IsSurrogatePair(text, i) ? 2 : 1;
+            bool invalid = length == 1 && char.IsSurrogate(text[i]);
+            string symbol = invalid ? "\uFFFD" : text.Substring(i, length);
+            int code = invalid ? 0xFFFD : length == 2 ? char.ConvertToUtf32(text, i) : text[i];
+            string shown = symbol == " " ? "(пробіл)" : symbol;
+            Console.WriteLine($"{shown,-9} U+{code:X4} ({code})  {Encoding.UTF8.GetByteCount(symbol)}");
+            symbols++;
+            i += length - 1;
+        }
+        Console.WriteLine($"Символів (кодових позицій): {symbols}; байтів UTF-8: {Encoding.UTF8.GetByteCount(text)}.");
+    }
+
     private const int Capacity = 100;
     private const int SportCapacity = 20;
     // Довідник видів спорту: один індекс відповідає одній позиції.
@@ -62,8 +265,9 @@ internal static class Program
     private static int count = 0;
     private static int nextId = 1;
 
-    public static void Run()
+    private static void Run()
     {
+        if (!IsSignedIn()) { Console.WriteLine("Спочатку увійдіть у програму."); return; }
         Console.OutputEncoding = Encoding.UTF8;
 
         while (true)
@@ -72,7 +276,7 @@ internal static class Program
             string? choice = Console.ReadLine();
             if (choice == null || choice.Trim() == "0")
             {
-                Console.WriteLine("Роботу програми завершено.");
+                Console.WriteLine("Вихід з облікового запису.");
                 return;
             }
 
@@ -105,7 +309,10 @@ internal static class Program
                 case "11":
                     ShowCategoriesMenu();
                     break;
+                case "13": ChangePassword(); break;
+                case "14": AnalyzeText(); break;
                 case "7": case "8": case "9":
+                    if (!RequireAdmin()) break;
                     Console.WriteLine("Цей пункт поки не реалізовано.");
                     break;
                 default:
@@ -119,14 +326,18 @@ internal static class Program
     {
         Console.WriteLine("\n=== СПОРТИВНА СЕКЦІЯ ===");
         Console.WriteLine("1 — Показати всіх вихованців");
-        Console.WriteLine("2 — Додати вихованця");
-        Console.WriteLine("3 — Знайти запис          4 — Змінити запис");
-        Console.WriteLine("5 — Видалити запис        6 — Зведена таблиця");
-        Console.WriteLine("7 — Зберегти у файл       8 — Завантажити з файлу");
-        Console.WriteLine("9 — Експорт у CSV        10 — Додати 6 готових записів");
-        Console.WriteLine("11 — Довідник видів спорту");
+        Console.WriteLine("3 — Знайти запис          6 — Зведена таблиця");
         Console.WriteLine("12 — Підсумки");
-        Console.WriteLine("0 — Вихід");
+        if (IsSignedIn() && roles[currentUser] == "адміністратор")
+        {
+            Console.WriteLine("2 — Додати вихованця      4 — Змінити запис");
+            Console.WriteLine("5 — Видалити запис        10 — Додати 6 готових записів");
+            Console.WriteLine("11 — Довідник видів спорту");
+            Console.WriteLine("7 — Зберегти у файл       8 — Завантажити з файлу");
+            Console.WriteLine("9 — Експорт у CSV");
+        }
+        Console.WriteLine("13 — Змінити пароль       14 — Дослідити символи");
+        Console.WriteLine("0 — Вийти до входу");
         Console.Write("Ваш вибір: ");
     }
 
@@ -157,6 +368,7 @@ internal static class Program
 
     private static void ShowCategoriesMenu()
     {
+        if (!RequireAdmin()) return;
         while (true)
         {
             Console.WriteLine("\nДОВІДНИК ВИДІВ СПОРТУ");
@@ -198,6 +410,7 @@ internal static class Program
 
     private static void AddCategory()
     {
+        if (!RequireAdmin()) return;
         if (categoryCount >= SportCapacity)
         {
             Console.WriteLine("Довідник заповнений.");
@@ -223,6 +436,7 @@ internal static class Program
 
     private static void DeactivateCategory()
     {
+        if (!RequireAdmin()) return;
         if (categoryCount == 0)
         {
             Console.WriteLine("Довідник видів спорту порожній.");
@@ -278,6 +492,7 @@ internal static class Program
 
     private static void ShowCrossTable(int[] sportIds, DateTime[] joinedDates, int[] trainings, int count)
     {
+        if (!RequireLogin()) return;
         if (categoryCount == 0)
         {
             Console.WriteLine("Довідник видів спорту порожній: таблицю побудувати неможливо.");
@@ -355,6 +570,7 @@ internal static class Program
     private static void AddAthlete(int[] ids, string[] names, int[] birthYears, int[] sportIds,
         string[] ranks, DateTime[] joinedDates, int[] trainings, ref int count, ref int nextId)
     {
+        if (!RequireAdmin()) return;
         if (count >= Capacity)
         {
             Console.WriteLine("Сховище заповнене: більше записів додати не можна.");
@@ -388,6 +604,7 @@ internal static class Program
         string[] ranks, DateTime[] joinedDates, int[] trainings, ref int count, ref int nextId,
         string name, int birthYear, int sportId, string rank, DateTime joinedDate, int trainingCount)
     {
+        if (!RequireAdmin()) return;
         // Однаковий індекс у всіх масивах відповідає одному вихованцю.
         ids[count] = nextId;
         names[count] = name;
@@ -403,6 +620,7 @@ internal static class Program
     private static void AddExamples(int[] ids, string[] names, int[] birthYears, int[] sportIds,
         string[] ranks, DateTime[] joinedDates, int[] trainings, ref int count, ref int nextId)
     {
+        if (!RequireAdmin()) return;
         const int exampleCount = 6;
         if (Capacity - count < exampleCount)
         {
@@ -438,6 +656,7 @@ internal static class Program
     private static void ShowAthletes(int[] ids, string[] names, int[] birthYears, int[] sportIds,
         string[] ranks, DateTime[] joinedDates, int[] trainings, int count)
     {
+        if (!RequireLogin()) return;
         if (count == 0)
         {
             Console.WriteLine("Записів поки немає.");
@@ -482,6 +701,7 @@ internal static class Program
     private static void SearchAthletes(int[] ids, string[] names, int[] birthYears, int[] sportIds,
         string[] ranks, DateTime[] joinedDates, int[] trainings, int count)
     {
+        if (!RequireLogin()) return;
         if (count == 0)
         {
             Console.WriteLine("Сховище порожнє: шукати нічого.");
@@ -576,6 +796,7 @@ internal static class Program
     private static void EditAthlete(int[] ids, string[] names, int[] birthYears, int[] sportIds,
         string[] ranks, DateTime[] joinedDates, int[] trainings, int count)
     {
+        if (!RequireAdmin()) return;
         if (count == 0)
         {
             Console.WriteLine("Сховище порожнє: змінювати нічого.");
@@ -667,6 +888,7 @@ internal static class Program
     private static void DeleteAthlete(int[] ids, string[] names, int[] birthYears, int[] sportIds,
         string[] ranks, DateTime[] joinedDates, int[] trainings, ref int count)
     {
+        if (!RequireAdmin()) return;
         if (count == 0)
         {
             Console.WriteLine("Сховище порожнє: видаляти нічого.");
@@ -702,6 +924,7 @@ internal static class Program
 
     private static void ShowSummary(int[] ids, int[] birthYears, int[] trainings, int count)
     {
+        if (!RequireLogin()) return;
         if (!CalculateSummary(ids, birthYears, trainings, count, DateTime.Today.Year,
                 out int recordCount, out int under12, out int age12To17, out int age18Plus,
                 out int minimum, out int minimumId, out int maximum, out int maximumId, out double average))
