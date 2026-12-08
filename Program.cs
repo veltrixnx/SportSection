@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using System.Text;
 
 internal static class Program
@@ -30,6 +31,24 @@ internal static class Program
         }
     }
 
+    // Шлях до файлів будується від папки запуску програми, а не поточної папки термінала.
+    private static string PathTo(string name)
+    {
+        return Path.Combine(AppContext.BaseDirectory, name);
+    }
+
+    // Символи %, ; та переведення рядка екрануються, щоб не розділити поля запису.
+    private static string EncodeField(string value)
+    {
+        return value.Replace("%", "%25").Replace(";", "%3B")
+            .Replace("\r", "%0D").Replace("\n", "%0A");
+    }
+
+    private static string DecodeField(string value)
+    {
+        return value.Replace("%0A", "\n").Replace("%0D", "\r")
+            .Replace("%3B", ";").Replace("%25", "%");
+    }
     private const int UserCapacity = 20;
     private static int[] userIds = new int[UserCapacity];
     private static string[] logins = new string[UserCapacity];
