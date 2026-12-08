@@ -31,6 +31,7 @@ internal static class Program
         }
     }
 
+    private static bool hasUnsavedChanges = false;
     // Шлях до файлів будується від папки запуску програми, а не поточної папки термінала.
     private static string PathTo(string name)
     {
@@ -48,6 +49,254 @@ internal static class Program
     {
         return value.Replace("%0A", "\n").Replace("%0D", "\r")
             .Replace("%3B", ";").Replace("%25", "%");
+    }
+    // Записуємо всі три тимчасові файли, перш ніж замінювати збережені версії.
+    private static bool SaveAllData()
+    {
+        string[] categoryLines = new string[categoryCount];
+        for (int i = 0; i < categoryCount; i++)
+            categoryLines[i] = categoryIds[i] + ";" + EncodeField(categoryNames[i]) + ";" + categoryActive[i];
+
+        string[] recordLines = new string[count];
+        for (int i = 0; i < count; i++)
+            recordLines[i] = ids[i] + ";" + EncodeField(names[i]) + ";" + birthYears[i] + ";" +
+                sportIds[i] + ";" + EncodeField(ranks[i]) + ";" +
+                joinedDates[i].ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) + ";" + trainings[i];
+
+        string[] userLines = new string[userCount];
+        for (int i = 0; i < userCount; i++)
+            userLines[i] = userIds[i] + ";" + EncodeField(logins[i]) + ";" + hashes[i] + ";" +
+                EncodeField(fullNames[i]) + ";" + EncodeField(roles[i]) + ";" + userActive[i];
+
+        string suffix = ".tmp-" + Guid.NewGuid().ToString("N");
+        string categoryTemp = PathTo("categories.txt") + suffix;
+        string recordTemp = PathTo("records.txt") + suffix;
+        string userTemp = PathTo("users.txt") + suffix;
+        int replacedFiles = 0;
+        try
+        {
+            File.WriteAllLines(categoryTemp, categoryLines, Encoding.UTF8);
+            File.WriteAllLines(recordTemp, recordLines, Encoding.UTF8);
+            File.WriteAllLines(userTemp, userLines, Encoding.UTF8);
+            File.Move(categoryTemp, PathTo("categories.txt"), true);
+            replacedFiles++;
+            File.Move(recordTemp, PathTo("records.txt"), true);
+            replacedFiles++;
+            File.Move(userTemp, PathTo("users.txt"), true);
+            replacedFiles++;
+            hasUnsavedChanges = false;
+            Console.WriteLine($"Збережено: видів спорту — {categoryCount}, вихованців — {count}, користувачів — {userCount}.");
+            return true;
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is System.Security.SecurityException)
+        {
+            Console.WriteLine($"Не вдалося зберегти всі дані: {e.Message}. Незбережені зміни залишилися в пам'яті.");
+            if (replacedFiles > 0) Console.WriteLine("Увага: окремі файли вже могли бути змінені. Спробуйте зберегти ще раз.");
+            return false;
+        }
+        finally
+        {
+            try { if (File.Exists(categoryTemp)) File.Delete(categoryTemp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { if (File.Exists(recordTemp)) File.Delete(recordTemp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { if (File.Exists(userTemp)) File.Delete(userTemp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    // Відсутній файл — нормальний перший запуск; помилка доступу — інша ситуація.
+    private static bool ReadDataFile(string name, out string[] lines, out bool exists)
+    {
+        lines = new string[0];
+        exists = false;
+        try
+        {
+            lines = File.ReadAllLines(PathTo(name), Encoding.UTF8);
+            exists = true;
+            return true;
+        }
+        catch (FileNotFoundException)
+        {
+            Console.WriteLine($"Файл {name} не знайдено: починаємо з порожнього сховища.");
+            return true;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            Console.WriteLine($"Папку файлу {name} не знайдено.");
+            return false;
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is System.Security.SecurityException)
+        {
+            Console.WriteLine($"Не вдалося прочитати {name}: {e.Message}.");
+            return false;
+        }
+    }
+
+    // Спочатку читаємо всі файли та перевіряємо рядки у тимчасових масивах.
+    // Якщо читання перерване, поточні дані не замінюються.
+    private static bool LoadAllData(bool startup = false)
+    {
+        if (!ReadDataFile("categories.txt", out string[] categoryLines, out _) ||
+            !ReadDataFile("records.txt", out string[] recordLines, out _) ||
+            !ReadDataFile("users.txt", out string[] userLines, out _)) return false;
+
+        int[] loadedCategoryIds = new int[SportCapacity];
+        string[] loadedCategoryNames = new string[SportCapacity];
+        bool[] loadedCategoryActive = new bool[SportCapacity];
+        int loadedCategoryCount = 0, maxCategoryId = 0, badCategories = 0;
+        for (int i = 0; i < categoryLines.Length; i++)
+        {
+            if (string.IsNullOrWhiteSpace(categoryLines[i])) continue;
+            if (loadedCategoryCount == SportCapacity) { Console.WriteLine("Довідник заповнений; зайві рядки пропущено."); break; }
+            string[] parts = categoryLines[i].Split(';');
+            if (parts.Length != 3 || !int.TryParse(parts[0], out int id) || id < 1 || id == int.MaxValue ||
+                !bool.TryParse(parts[2], out bool active) || string.IsNullOrWhiteSpace(DecodeField(parts[1])))
+            { badCategories++; continue; }
+            bool duplicate = false;
+            for (int j = 0; j < loadedCategoryCount; j++)
+                if (loadedCategoryIds[j] == id || string.Equals(loadedCategoryNames[j], DecodeField(parts[1]), StringComparison.OrdinalIgnoreCase)) duplicate = true;
+            if (duplicate) { badCategories++; continue; }
+            loadedCategoryIds[loadedCategoryCount] = id;
+            loadedCategoryNames[loadedCategoryCount] = DecodeField(parts[1]);
+            loadedCategoryActive[loadedCategoryCount] = active;
+            loadedCategoryCount++;
+            if (id > maxCategoryId) maxCategoryId = id;
+        }
+
+        int[] loadedIds = new int[Capacity];
+        string[] loadedNames = new string[Capacity];
+        int[] loadedBirthYears = new int[Capacity];
+        int[] loadedSportIds = new int[Capacity];
+        string[] loadedRanks = new string[Capacity];
+        DateTime[] loadedDates = new DateTime[Capacity];
+        int[] loadedTrainings = new int[Capacity];
+        int loadedCount = 0, maxId = 0, badRecords = 0;
+        for (int i = 0; i < recordLines.Length; i++)
+        {
+            if (string.IsNullOrWhiteSpace(recordLines[i])) continue;
+            if (loadedCount == Capacity) { Console.WriteLine("Сховище вихованців заповнене; зайві рядки пропущено."); break; }
+            string[] parts = recordLines[i].Split(';');
+            if (parts.Length != 7 || !int.TryParse(parts[0], out int id) || id < 1 || id == int.MaxValue ||
+                !int.TryParse(parts[2], out int year) || year < 1900 || year > DateTime.Today.Year ||
+                !int.TryParse(parts[3], out int sportId) ||
+                !DateTime.TryParseExact(parts[5], "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime date) ||
+                date.Date > DateTime.Today || date.Year < year || !int.TryParse(parts[6], out int trainingCount) ||
+                trainingCount < 0 || trainingCount > 28 || !LooksLikeName(DecodeField(parts[1])) ||
+                DecodeField(parts[4]).Length < 2)
+            { badRecords++; continue; }
+            bool foundCategory = false, duplicate = false;
+            for (int j = 0; j < loadedCategoryCount; j++) if (loadedCategoryIds[j] == sportId) foundCategory = true;
+            for (int j = 0; j < loadedCount; j++) if (loadedIds[j] == id) duplicate = true;
+            if (!foundCategory)
+            {
+                Console.WriteLine($"Не знайдено вид спорту з кодом {sportId} для вихованця №{id}. Завантаження скасовано, щоб не втратити дані.");
+                return false;
+            }
+            if (duplicate) { badRecords++; continue; }
+            loadedIds[loadedCount] = id;
+            loadedNames[loadedCount] = DecodeField(parts[1]);
+            loadedBirthYears[loadedCount] = year;
+            loadedSportIds[loadedCount] = sportId;
+            loadedRanks[loadedCount] = DecodeField(parts[4]);
+            loadedDates[loadedCount] = date;
+            loadedTrainings[loadedCount] = trainingCount;
+            loadedCount++;
+            if (id > maxId) maxId = id;
+        }
+
+        int[] loadedUserIds = new int[UserCapacity];
+        string[] loadedLogins = new string[UserCapacity];
+        int[] loadedHashes = new int[UserCapacity];
+        string[] loadedFullNames = new string[UserCapacity];
+        string[] loadedRoles = new string[UserCapacity];
+        bool[] loadedUserActive = new bool[UserCapacity];
+        int loadedUserCount = 0, maxUserId = 0, badUsers = 0;
+        for (int i = 0; i < userLines.Length; i++)
+        {
+            if (string.IsNullOrWhiteSpace(userLines[i])) continue;
+            if (loadedUserCount == UserCapacity) { Console.WriteLine("Сховище користувачів заповнене; зайві рядки пропущено."); break; }
+            string[] parts = userLines[i].Split(';');
+            if (parts.Length != 6 || !int.TryParse(parts[0], out int id) || id < 1 || id == int.MaxValue ||
+                !int.TryParse(parts[2], out int hash) || !bool.TryParse(parts[5], out bool active))
+            { badUsers++; continue; }
+            string login = DecodeField(parts[1]), name = DecodeField(parts[3]), role = DecodeField(parts[4]);
+            if (login.Length < 3 || login.Length > 20 || !LooksLikeName(name) ||
+                (role != "адміністратор" && role != "користувач")) { badUsers++; continue; }
+            bool duplicate = false;
+            for (int j = 0; j < loadedUserCount; j++)
+                if (loadedUserIds[j] == id || string.Equals(loadedLogins[j], login, StringComparison.OrdinalIgnoreCase)) duplicate = true;
+            if (duplicate) { badUsers++; continue; }
+            loadedUserIds[loadedUserCount] = id;
+            loadedLogins[loadedUserCount] = login;
+            loadedHashes[loadedUserCount] = hash;
+            loadedFullNames[loadedUserCount] = name;
+            loadedRoles[loadedUserCount] = role;
+            loadedUserActive[loadedUserCount] = active;
+            loadedUserCount++;
+            if (id > maxUserId) maxUserId = id;
+        }
+        bool hasActiveAdmin = false;
+        for (int i = 0; i < loadedUserCount; i++)
+            if (loadedUserActive[i] && loadedRoles[i] == "адміністратор") hasActiveAdmin = true;
+        if (!hasActiveAdmin && (loadedUserCount > 0 || badUsers > 0 || !startup))
+        {
+            Console.WriteLine("Немає активного адміністратора у файлі користувачів; завантаження скасовано, дані не замінено.");
+            return false;
+        }
+
+        categoryIds = loadedCategoryIds; categoryNames = loadedCategoryNames; categoryActive = loadedCategoryActive;
+        categoryCount = loadedCategoryCount; nextCategoryId = maxCategoryId + 1;
+        ids = loadedIds; names = loadedNames; birthYears = loadedBirthYears; sportIds = loadedSportIds;
+        ranks = loadedRanks; joinedDates = loadedDates; trainings = loadedTrainings;
+        count = loadedCount; nextId = maxId + 1;
+        userIds = loadedUserIds; logins = loadedLogins; hashes = loadedHashes; fullNames = loadedFullNames;
+        roles = loadedRoles; userActive = loadedUserActive; userCount = loadedUserCount; nextUserId = maxUserId + 1;
+        hasUnsavedChanges = false;
+        Console.WriteLine($"Завантажено: видів спорту — {categoryCount}, вихованців — {count}, користувачів — {userCount}.");
+        if (badCategories + badRecords + badUsers > 0)
+            Console.WriteLine($"Пропущено пошкоджених рядків: видів спорту — {badCategories}, вихованців — {badRecords}, користувачів — {badUsers}.");
+        return true;
+    }
+
+    private static void SaveFromMenu()
+    {
+        if (!RequireAdmin()) return;
+        SaveAllData();
+    }
+
+    private static bool LoadFromMenu()
+    {
+        if (!RequireAdmin()) return false;
+        if (hasUnsavedChanges)
+        {
+            Console.Write("Є незбережені зміни. Відкинути їх і завантажити файли? (так/ні): ");
+            if (!string.Equals(Console.ReadLine()?.Trim(), "так", StringComparison.OrdinalIgnoreCase))
+            {
+                Console.WriteLine("Завантаження скасовано.");
+                return false;
+            }
+        }
+        if (!LoadAllData()) return false;
+        Console.WriteLine("Для безпеки увійдіть знову після завантаження.");
+        return true;
+    }
+
+    private static bool ConfirmExit()
+    {
+        if (!hasUnsavedChanges) return true;
+        while (true)
+        {
+            Console.Write("Є незбережені зміни. Зберегти перед виходом? (так/ні/скасувати): ");
+            string? answer = Console.ReadLine()?.Trim();
+            if (answer == null)
+            {
+                Console.WriteLine("Введення завершено. Намагаємося зберегти дані.");
+                SaveAllData();
+                return true;
+            }
+            if (string.Equals(answer, "так", StringComparison.OrdinalIgnoreCase)) return SaveAllData();
+            if (string.Equals(answer, "ні", StringComparison.OrdinalIgnoreCase)) return true;
+            if (string.Equals(answer, "скасувати", StringComparison.OrdinalIgnoreCase)) return false;
+            Console.WriteLine("Введіть так, ні або скасувати.");
+        }
     }
     private const int UserCapacity = 20;
     private static int[] userIds = new int[UserCapacity];
