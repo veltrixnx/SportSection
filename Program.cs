@@ -7,6 +7,10 @@ internal static class Program
     private static void Main()
     {
         Console.OutputEncoding = Encoding.UTF8;
+        Console.WriteLine($"Довідник видів спорту: {PathTo("categories.txt")}");
+        Console.WriteLine($"Вихованці: {PathTo("records.txt")}");
+        Console.WriteLine($"Користувачі: {PathTo("users.txt")}");
+        if (!LoadAllData(true)) { Console.WriteLine("Програму зупинено, щоб не втратити дані."); return; }
         CreateFirstAdmin();
         while (true)
         {
@@ -15,7 +19,8 @@ internal static class Program
             Console.WriteLine("0 — Вихід");
             Console.Write("Ваш вибір: ");
             string? choice = Console.ReadLine()?.Trim();
-            if (choice == null || choice == "0") return;
+            if (choice == null) { if (hasUnsavedChanges) SaveAllData(); return; }
+            if (choice == "0") { if (ConfirmExit()) return; continue; }
             if (choice == "2") Register();
             else if (choice == "1")
             {
@@ -32,6 +37,7 @@ internal static class Program
     }
 
     private static bool hasUnsavedChanges = false;
+
     // Шлях до файлів будується від папки запуску програми, а не поточної папки термінала.
     private static string PathTo(string name)
     {
@@ -50,6 +56,7 @@ internal static class Program
         return value.Replace("%0A", "\n").Replace("%0D", "\r")
             .Replace("%3B", ";").Replace("%25", "%");
     }
+
     // Записуємо всі три тимчасові файли, перш ніж замінювати збережені версії.
     private static bool SaveAllData()
     {
@@ -298,6 +305,7 @@ internal static class Program
             Console.WriteLine("Введіть так, ні або скасувати.");
         }
     }
+
     private const int UserCapacity = 20;
     private static int[] userIds = new int[UserCapacity];
     private static string[] logins = new string[UserCapacity];
@@ -319,6 +327,7 @@ internal static class Program
         roles[userCount] = "адміністратор";
         userActive[userCount] = true;
         userCount++;
+        hasUnsavedChanges = true;
         Console.WriteLine("Навчальний адміністратор: логін veltrixnx, пароль pqlamzcfthn.");
     }
 
@@ -409,6 +418,11 @@ internal static class Program
 
     private static bool Register()
     {
+        if (nextUserId == int.MaxValue)
+        {
+            Console.WriteLine("Новий номер користувача недоступний.");
+            return false;
+        }
         if (userCount >= UserCapacity)
         {
             Console.WriteLine("Більше користувачів додати не можна.");
@@ -437,6 +451,7 @@ internal static class Program
         roles[userCount] = "користувач";
         userActive[userCount] = true;
         userCount++;
+        hasUnsavedChanges = true;
         Console.WriteLine($"Користувача {login} створено. Тепер увійдіть у програму.");
         return true;
     }
@@ -488,6 +503,7 @@ internal static class Program
         if (!ReadPassword("Повторіть новий пароль: ", out string repeated)) return;
         if (next != repeated) { Console.WriteLine("Нові паролі не збігаються."); return; }
         hashes[currentUser] = PasswordHash(next);
+        hasUnsavedChanges = true;
         Console.WriteLine("Пароль змінено.");
     }
 
@@ -579,7 +595,9 @@ internal static class Program
                     break;
                 case "13": ChangePassword(); break;
                 case "14": AnalyzeText(); break;
-                case "7": case "8": case "9":
+                case "7": SaveFromMenu(); break;
+                case "8": if (LoadFromMenu()) return; break;
+                case "9":
                     if (!RequireAdmin()) break;
                     Console.WriteLine("Цей пункт поки не реалізовано.");
                     break;
@@ -679,6 +697,11 @@ internal static class Program
     private static void AddCategory()
     {
         if (!RequireAdmin()) return;
+        if (nextCategoryId == int.MaxValue)
+        {
+            Console.WriteLine("Новий код виду спорту недоступний.");
+            return;
+        }
         if (categoryCount >= SportCapacity)
         {
             Console.WriteLine("Довідник заповнений.");
@@ -699,6 +722,7 @@ internal static class Program
         categoryActive[categoryCount] = true;
         categoryCount++;
         nextCategoryId++;
+        hasUnsavedChanges = true;
         Console.WriteLine($"Додано вид спорту «{name}», код: {nextCategoryId - 1}.");
     }
 
@@ -717,6 +741,7 @@ internal static class Program
         if (!categoryActive[index]) { Console.WriteLine("Цей вид спорту вже вимкнений."); return; }
         // Назва залишається для записів, які вже посилаються на цей код.
         categoryActive[index] = false;
+        hasUnsavedChanges = true;
         Console.WriteLine($"Вид спорту «{categoryNames[index]}» вимкнено.");
     }
 
@@ -839,6 +864,11 @@ internal static class Program
         string[] ranks, DateTime[] joinedDates, int[] trainings, ref int count, ref int nextId)
     {
         if (!RequireAdmin()) return;
+        if (nextId == int.MaxValue)
+        {
+            Console.WriteLine("Новий номер вихованця недоступний.");
+            return;
+        }
         if (count >= Capacity)
         {
             Console.WriteLine("Сховище заповнене: більше записів додати не можна.");
@@ -883,6 +913,7 @@ internal static class Program
         trainings[count] = trainingCount;
         count++;
         nextId++;
+        hasUnsavedChanges = true;
     }
 
     private static void AddExamples(int[] ids, string[] names, int[] birthYears, int[] sportIds,
@@ -890,6 +921,11 @@ internal static class Program
     {
         if (!RequireAdmin()) return;
         const int exampleCount = 6;
+        if (nextId > int.MaxValue - exampleCount)
+        {
+            Console.WriteLine("Недостатньо вільних номерів для шести записів.");
+            return;
+        }
         if (Capacity - count < exampleCount)
         {
             Console.WriteLine("Для шести готових записів недостатньо місця у сховищі.");
@@ -1096,6 +1132,7 @@ internal static class Program
         ranks[index] = rank;
         joinedDates[index] = joined;
         trainings[index] = trainingCount;
+        hasUnsavedChanges = true;
         Console.WriteLine($"Запис №{id} змінено.");
     }
 
@@ -1187,6 +1224,7 @@ internal static class Program
             trainings[i] = trainings[i + 1];
         }
         count--;
+        hasUnsavedChanges = true;
         Console.WriteLine($"Вихованця №{id} видалено. Залишилося записів: {count}.");
     }
 
