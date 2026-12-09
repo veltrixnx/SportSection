@@ -123,6 +123,7 @@ internal static class Program
         catch (IOException e) { Console.WriteLine($"Не вдалося видалити тимчасовий файл: {e.Message}"); }
         catch (System.Security.SecurityException e) { Console.WriteLine($"Не вдалося видалити тимчасовий файл: {e.Message}"); }
     }
+
     // Відсутній файл — нормальний перший запуск; помилка доступу — інша ситуація.
     private static bool ReadDataFile(string name, out string[] lines, out bool exists)
     {
@@ -610,8 +611,7 @@ internal static class Program
                 case "7": SaveFromMenu(); break;
                 case "8": if (LoadFromMenu()) return; break;
                 case "9":
-                    if (!RequireAdmin()) break;
-                    Console.WriteLine("Цей пункт поки не реалізовано.");
+                    ShowCsvMenu();
                     break;
                 default:
                     Console.WriteLine("Помилка: виберіть наявний пункт меню.");
@@ -631,6 +631,25 @@ internal static class Program
             !value.Contains('\n') && !value.Contains('\r')) return value;
         return "\"" + value.Replace("\"", "\"\"") + "\"";
     }
+
+    private static void ShowCsvMenu()
+    {
+        if (!RequireAdmin()) return;
+        while (true)
+        {
+            Console.WriteLine("\nОБМІН CSV");
+            Console.WriteLine("1 — Експорт");
+            Console.WriteLine("2 — Імпорт");
+            Console.WriteLine("0 — Назад");
+            Console.Write("Ваш вибір: ");
+            string? choice = Console.ReadLine()?.Trim();
+            if (choice == null || choice == "0") return;
+            if (choice == "1") ExportCsv();
+            else if (choice == "2") ImportCsv();
+            else Console.WriteLine("Помилка: виберіть 1, 2 або 0.");
+        }
+    }
+
     // Порожній ввід означає файл у папці запуску; відносний шлях також рахується від неї.
     private static bool ReadCsvPath(out string path)
     {
@@ -694,6 +713,237 @@ internal static class Program
         catch (NotSupportedException e) { Console.WriteLine($"Шлях CSV не підтримується: {e.Message}"); }
         finally { DeleteTemporaryFile(temporaryPath); }
     }
+
+    private static void AddCsvField(string[] fields, ref int fieldCount, StringBuilder value)
+    {
+        if (fieldCount < fields.Length) fields[fieldCount] = value.ToString();
+        fieldCount++;
+        value.Clear();
+    }
+
+    // Читаємо один CSV-запис, у тому числі поля з лапками і переносами рядка.
+    private static bool ReadCsvRecord(StreamReader reader, out string[] fields, out int fieldCount,
+        out string error, out bool multiline, ref int lineNumber, out int startLine)
+    {
+        fields = new string[CsvFieldCount];
+        fieldCount = 0;
+        error = "";
+        multiline = false;
+        startLine = lineNumber;
+        StringBuilder value = new StringBuilder();
+        bool inQuotes = false, afterQuote = false, fieldStarted = false, sawAny = false;
+        while (true)
+        {
+            int next = reader.Read();
+            if (next < 0)
+            {
+                if (!sawAny && fieldCount == 0) return false;
+                // Незакрита лапка поглинає решту файлу навіть за попередньої помилки.
+                if (inQuotes) error = "незакриті лапки";
+                AddCsvField(fields, ref fieldCount, value);
+                return true;
+            }
+            sawAny = true;
+            char c = (char)next;
+            if (inQuotes)
+            {
+                if (c == '"')
+                {
+                    if (reader.Peek() == '"') { reader.Read(); value.Append('"'); }
+                    else { inQuotes = false; afterQuote = true; }
+                }
+                else if (c == '\r')
+                {
+                    multiline = true;
+                    value.Append(c);
+                    if (reader.Peek() == '\n') { reader.Read(); value.Append('\n'); }
+                    lineNumber++;
+                }
+                else
+                {
+                    value.Append(c);
+                    if (c == '\n') { multiline = true; lineNumber++; }
+                }
+                continue;
+            }
+            if (c == CsvSeparator)
+            {
+                AddCsvField(fields, ref fieldCount, value);
+                fieldStarted = false;
+                afterQuote = false;
+                continue;
+            }
+            if (c == '\n' || c == '\r')
+            {
+                if (c == '\r' && reader.Peek() == '\n') reader.Read();
+                lineNumber++;
+                AddCsvField(fields, ref fieldCount, value);
+                return true;
+            }
+            if (afterQuote)
+            {
+                if (error.Length == 0) error = "символ після закривальної лапки";
+                continue;
+            }
+            if (c == '"')
+            {
+                if (!fieldStarted) { inQuotes = true; fieldStarted = true; }
+                else if (error.Length == 0) error = "лапка всередині поля без обрамлення";
+                continue;
+            }
+            value.Append(c);
+            fieldStarted = true;
+        }
+    }
+
+    private static void ImportCsv()
+    {
+        if (!RequireAdmin()) return;
+        Console.WriteLine("1 — Додати до наявних записів");
+        Console.WriteLine("2 — Замінити всі записи");
+        Console.WriteLine("0 — Скасувати");
+        string? mode;
+        while (true)
+        {
+            Console.Write("Режим імпорту: ");
+            mode = Console.ReadLine()?.Trim();
+            if (mode == null || mode == "0") return;
+            if (mode == "1" || mode == "2") break;
+            Console.WriteLine("Помилка: виберіть 1, 2 або 0.");
+        }
+        if (!ReadCsvPath(out string path)) return;
+        bool append = mode == "1";
+        int[] importedIds = new int[Capacity];
+        string[] importedNames = new string[Capacity];
+        int[] importedYears = new int[Capacity];
+        int[] importedSportIds = new int[Capacity];
+        string[] importedRanks = new string[Capacity];
+        DateTime[] importedDates = new DateTime[Capacity];
+        int[] importedTrainings = new int[Capacity];
+        int read = 0, accepted = 0, rejected = 0, overflow = 0;
+        int maxId = 0;
+        bool firstRecord = true, incompleteCsv = false;
+        try
+        {
+            using (StreamReader reader = new StreamReader(path, Encoding.UTF8, true))
+            {
+                int lineNumber = 1;
+                while (ReadCsvRecord(reader, out string[] fields, out int fieldCount,
+                           out string error, out bool multiline, ref lineNumber, out int startLine))
+                {
+                    if (fieldCount == 1 && error.Length == 0 && string.IsNullOrWhiteSpace(fields[0])) continue;
+                    if (firstRecord)
+                    {
+                        firstRecord = false;
+                        if (error.Length == 0 && fieldCount == CsvFieldCount && !int.TryParse(fields[0], out _))
+                        {
+                            Console.WriteLine($"Рядок {startLine}: пропущено заголовок.");
+                            continue;
+                        }
+                    }
+                    read++;
+                    string reason = error;
+                    if (error == "незакриті лапки" ||
+                        (multiline && (error.Length > 0 || fieldCount != CsvFieldCount))) incompleteCsv = true;
+                    int id = 0, year = 0, sportId = 0, trainingCount = 0;
+                    DateTime date = default;
+                    string name = "", rank = "";
+                    if (reason.Length == 0 && fieldCount != CsvFieldCount)
+                        reason = $"полів {fieldCount} замість {CsvFieldCount}";
+                    if (reason.Length == 0 && (!int.TryParse(fields[0], out id) || id < 1 || id == int.MaxValue))
+                        reason = "номер вихованця має бути додатним цілим числом";
+                    if (reason.Length == 0)
+                    {
+                        name = Normalize(fields[1]);
+                        if (!LooksLikeName(name)) reason = "неправильне прізвище або ім'я";
+                    }
+                    if (reason.Length == 0 && (!int.TryParse(fields[2], out year) || year < 1900 || year > DateTime.Today.Year))
+                        reason = "неправильний рік народження";
+                    if (reason.Length == 0 && !int.TryParse(fields[3], out sportId))
+                        reason = "код виду спорту не є цілим числом";
+                    if (reason.Length == 0)
+                    {
+                        int category = CategoryIndex(sportId);
+                        if (category < 0) reason = "вид спорту з таким кодом відсутній у довіднику";
+                        else if (!string.Equals(Normalize(fields[4]), Normalize(categoryNames[category]), StringComparison.OrdinalIgnoreCase))
+                            reason = "назва виду спорту не відповідає коду в довіднику";
+                    }
+                    if (reason.Length == 0)
+                    {
+                        rank = Normalize(fields[5]);
+                        if (rank.Length < 2) reason = "розряд має містити щонайменше два символи";
+                    }
+                    if (reason.Length == 0 && (!DateTime.TryParseExact(fields[6].Trim(), "dd.MM.yyyy",
+                            CultureInfo.InvariantCulture, DateTimeStyles.None, out date) ||
+                        date.Date > DateTime.Today || date.Year < year))
+                        reason = "неправильна дата вступу";
+                    if (reason.Length == 0 && (!int.TryParse(fields[7], out trainingCount) || trainingCount < 0 || trainingCount > 28))
+                        reason = "кількість тренувань має бути цілим числом від 0 до 28";
+                    if (reason.Length == 0 && append && FindIndexById(ids, count, id) >= 0)
+                        reason = "номер уже є у сховищі";
+                    if (reason.Length == 0)
+                    {
+                        for (int i = 0; i < accepted; i++)
+                            if (importedIds[i] == id) { reason = "номер повторюється в CSV"; break; }
+                    }
+                    if (reason.Length == 0 && accepted >= Capacity - (append ? count : 0))
+                    {
+                        reason = "немає вільного місця у сховищі";
+                        overflow++;
+                    }
+                    if (reason.Length > 0)
+                    {
+                        rejected++;
+                        Console.WriteLine($"Рядок {startLine}: {reason}.");
+                        continue;
+                    }
+                    importedIds[accepted] = id;
+                    importedNames[accepted] = name;
+                    importedYears[accepted] = year;
+                    importedSportIds[accepted] = sportId;
+                    importedRanks[accepted] = rank;
+                    importedDates[accepted] = date;
+                    importedTrainings[accepted] = trainingCount;
+                    accepted++;
+                    if (id > maxId) maxId = id;
+                }
+            }
+        }
+        catch (FileNotFoundException e) { Console.WriteLine($"CSV-файл не знайдено: {e.Message}"); return; }
+        catch (DirectoryNotFoundException e) { Console.WriteLine($"Папку CSV не знайдено: {e.Message}"); return; }
+        catch (UnauthorizedAccessException e) { Console.WriteLine($"Немає прав на читання CSV: {e.Message}"); return; }
+        catch (IOException e) { Console.WriteLine($"Не вдалося прочитати CSV: {e.Message}. Можливо, файл відкритий іншою програмою."); return; }
+        catch (System.Security.SecurityException e) { Console.WriteLine($"Недостатньо прав для імпорту: {e.Message}"); return; }
+        catch (ArgumentException e) { Console.WriteLine($"Некоректний шлях CSV: {e.Message}"); return; }
+        catch (NotSupportedException e) { Console.WriteLine($"Шлях CSV не підтримується: {e.Message}"); return; }
+
+        if (incompleteCsv)
+        {
+            Console.WriteLine($"До помилки прочитано записів: {read}, з них придатних: {accepted}, відкинутих: {rejected}.");
+            Console.WriteLine("Імпорт скасовано: через помилку в багаторядковому CSV-записі межі записів можуть бути невідомі. Поточні дані не змінено.");
+            return;
+        }
+        Console.WriteLine($"Прочитано записів: {read}. Прийнято: {accepted}. Відкинуто: {rejected}.");
+        Console.WriteLine($"Не помістилося через обмеження місткості: {overflow}.");
+        if (accepted == 0)
+        {
+            Console.WriteLine("Немає придатних записів; поточні дані не змінено.");
+            return;
+        }
+        // Дані замінюємо або додаємо лише після успішного читання всього файлу.
+        if (!append) count = 0;
+        for (int i = 0; i < accepted; i++)
+        {
+            ids[count] = importedIds[i]; names[count] = importedNames[i]; birthYears[count] = importedYears[i];
+            sportIds[count] = importedSportIds[i]; ranks[count] = importedRanks[i];
+            joinedDates[count] = importedDates[i]; trainings[count] = importedTrainings[i];
+            count++;
+        }
+        if (maxId >= nextId) nextId = maxId + 1;
+        hasUnsavedChanges = true;
+        Console.WriteLine("Імпорт завершено. Збережіть зміни пунктом 7 або під час виходу.");
+    }
+
     private static void ShowMenu()
     {
         Console.WriteLine("\n=== СПОРТИВНА СЕКЦІЯ ===");
@@ -706,7 +956,7 @@ internal static class Program
             Console.WriteLine("5 — Видалити запис        10 — Додати 6 готових записів");
             Console.WriteLine("11 — Довідник видів спорту");
             Console.WriteLine("7 — Зберегти у файл       8 — Завантажити з файлу");
-            Console.WriteLine("9 — Експорт у CSV");
+            Console.WriteLine("9 — Експорт та імпорт CSV");
         }
         Console.WriteLine("13 — Змінити пароль       14 — Дослідити символи");
         Console.WriteLine("0 — Вийти до входу");
