@@ -95,20 +95,34 @@ internal static class Program
             Console.WriteLine($"Збережено: видів спорту — {categoryCount}, вихованців — {count}, користувачів — {userCount}.");
             return true;
         }
-        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is System.Security.SecurityException)
-        {
-            Console.WriteLine($"Не вдалося зберегти всі дані: {e.Message}. Незбережені зміни залишилися в пам'яті.");
-            if (replacedFiles > 0) Console.WriteLine("Увага: окремі файли вже могли бути змінені. Спробуйте зберегти ще раз.");
-            return false;
-        }
+        catch (FileNotFoundException e) { return ReportSaveError("Файл не знайдено", e.Message, replacedFiles); }
+        catch (DirectoryNotFoundException e) { return ReportSaveError("Папку не знайдено", e.Message, replacedFiles); }
+        catch (UnauthorizedAccessException e) { return ReportSaveError("Немає доступу до запису", e.Message, replacedFiles); }
+        catch (IOException e) { return ReportSaveError("Помилка файлу; можливо, він відкритий іншою програмою", e.Message, replacedFiles); }
+        catch (System.Security.SecurityException e) { return ReportSaveError("Недостатньо прав", e.Message, replacedFiles); }
         finally
         {
-            try { if (File.Exists(categoryTemp)) File.Delete(categoryTemp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-            try { if (File.Exists(recordTemp)) File.Delete(recordTemp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-            try { if (File.Exists(userTemp)) File.Delete(userTemp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            DeleteTemporaryFile(categoryTemp);
+            DeleteTemporaryFile(recordTemp);
+            DeleteTemporaryFile(userTemp);
         }
     }
 
+    private static bool ReportSaveError(string reason, string details, int replacedFiles)
+    {
+        Console.WriteLine($"Не вдалося зберегти дані: {reason}. {details}");
+        Console.WriteLine("Незбережені зміни залишилися в пам'яті.");
+        if (replacedFiles > 0) Console.WriteLine("Увага: окремі файли могли змінитися. Спробуйте зберегти ще раз.");
+        return false;
+    }
+
+    private static void DeleteTemporaryFile(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (UnauthorizedAccessException e) { Console.WriteLine($"Не вдалося видалити тимчасовий файл: {e.Message}"); }
+        catch (IOException e) { Console.WriteLine($"Не вдалося видалити тимчасовий файл: {e.Message}"); }
+        catch (System.Security.SecurityException e) { Console.WriteLine($"Не вдалося видалити тимчасовий файл: {e.Message}"); }
+    }
     // Відсутній файл — нормальний перший запуск; помилка доступу — інша ситуація.
     private static bool ReadDataFile(string name, out string[] lines, out bool exists)
     {
@@ -130,11 +144,9 @@ internal static class Program
             Console.WriteLine($"Папку файлу {name} не знайдено.");
             return false;
         }
-        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is System.Security.SecurityException)
-        {
-            Console.WriteLine($"Не вдалося прочитати {name}: {e.Message}.");
-            return false;
-        }
+        catch (UnauthorizedAccessException e) { Console.WriteLine($"Немає доступу до {name}: {e.Message}"); return false; }
+        catch (IOException e) { Console.WriteLine($"Не вдалося прочитати {name}: {e.Message}. Можливо, файл зайнятий іншою програмою."); return false; }
+        catch (System.Security.SecurityException e) { Console.WriteLine($"Недостатньо прав для читання {name}: {e.Message}"); return false; }
     }
 
     // Спочатку читаємо всі файли та перевіряємо рядки у тимчасових масивах.
