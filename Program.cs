@@ -620,6 +620,80 @@ internal static class Program
         }
     }
 
+    private const char CsvSeparator = ';';
+    private const int CsvFieldCount = 8;
+
+    // Лапки всередині значення подвоюємо, а потім обрамляємо все поле.
+    private static string CsvEscape(string? value)
+    {
+        if (value == null) return "";
+        if (!value.Contains(CsvSeparator) && !value.Contains('"') &&
+            !value.Contains('\n') && !value.Contains('\r')) return value;
+        return "\"" + value.Replace("\"", "\"\"") + "\"";
+    }
+    // Порожній ввід означає файл у папці запуску; відносний шлях також рахується від неї.
+    private static bool ReadCsvPath(out string path)
+    {
+        path = "";
+        Console.Write("Шлях до CSV (Enter — records.csv): ");
+        string? input = Console.ReadLine();
+        if (input == null) return false;
+        input = input.Trim();
+        try
+        {
+            path = input.Length == 0 ? PathTo("records.csv") :
+                Path.GetFullPath(Path.IsPathRooted(input) ? input : PathTo(input));
+            return true;
+        }
+        catch (ArgumentException e) { Console.WriteLine($"Некоректний шлях: {e.Message}"); return false; }
+        catch (NotSupportedException e) { Console.WriteLine($"Шлях не підтримується: {e.Message}"); return false; }
+        catch (PathTooLongException e) { Console.WriteLine($"Шлях занадто довгий: {e.Message}"); return false; }
+        catch (System.Security.SecurityException e) { Console.WriteLine($"Немає доступу до шляху: {e.Message}"); return false; }
+    }
+
+    private static void ExportCsv()
+    {
+        if (!RequireAdmin()) return;
+        if (!ReadCsvPath(out string path)) return;
+        bool overwrite = File.Exists(path);
+        if (overwrite)
+        {
+            Console.Write("Файл уже існує. Перезаписати? (так/ні): ");
+            if (!string.Equals(Console.ReadLine()?.Trim(), "так", StringComparison.OrdinalIgnoreCase))
+            {
+                Console.WriteLine("Експорт скасовано; файл не змінено.");
+                return;
+            }
+        }
+        string[] lines = new string[count + 1];
+        lines[0] = string.Join(CsvSeparator.ToString(), "Номер", "Прізвище та ім'я", "Рік народження",
+            "Код виду спорту", "Вид спорту", "Розряд", "Дата вступу", "Тренувань на тиждень");
+        for (int i = 0; i < count; i++)
+        {
+            lines[i + 1] = string.Join(CsvSeparator.ToString(),
+                ids[i].ToString(CultureInfo.InvariantCulture), CsvEscape(names[i]),
+                birthYears[i].ToString(CultureInfo.InvariantCulture),
+                sportIds[i].ToString(CultureInfo.InvariantCulture), CsvEscape(CategoryName(sportIds[i])),
+                CsvEscape(ranks[i]), joinedDates[i].ToString("dd.MM.yyyy", CultureInfo.InvariantCulture),
+                trainings[i].ToString(CultureInfo.InvariantCulture));
+        }
+        string temporaryPath = path + ".tmp-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            // BOM допомагає Excel правильно відкрити український текст у UTF-8.
+            File.WriteAllLines(temporaryPath, lines, new UTF8Encoding(true));
+            File.Move(temporaryPath, path, overwrite);
+            Console.WriteLine($"Вивантажено записів: {count}. Файл: {path}");
+        }
+        catch (FileNotFoundException e) { Console.WriteLine($"Файл не знайдено: {e.Message}"); }
+        catch (DirectoryNotFoundException e) { Console.WriteLine($"Папку для CSV не знайдено: {e.Message}"); }
+        catch (UnauthorizedAccessException e) { Console.WriteLine($"Немає прав на запис CSV: {e.Message}"); }
+        catch (IOException e) { Console.WriteLine($"Не вдалося записати CSV: {e.Message}. Можливо, файл відкритий іншою програмою."); }
+        catch (System.Security.SecurityException e) { Console.WriteLine($"Недостатньо прав для експорту: {e.Message}"); }
+        catch (ArgumentException e) { Console.WriteLine($"Некоректний шлях CSV: {e.Message}"); }
+        catch (NotSupportedException e) { Console.WriteLine($"Шлях CSV не підтримується: {e.Message}"); }
+        finally { DeleteTemporaryFile(temporaryPath); }
+    }
     private static void ShowMenu()
     {
         Console.WriteLine("\n=== СПОРТИВНА СЕКЦІЯ ===");
