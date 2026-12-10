@@ -674,6 +674,16 @@ internal static class Program
     {
         if (!RequireAdmin()) return;
         if (!ReadCsvPath(out string path)) return;
+        // CSV не повинен замінювати жоден із трьох робочих файлів програми.
+        StringComparison pathComparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (string.Equals(path, Path.GetFullPath(PathTo("categories.txt")), pathComparison) ||
+            string.Equals(path, Path.GetFullPath(PathTo("records.txt")), pathComparison) ||
+            string.Equals(path, Path.GetFullPath(PathTo("users.txt")), pathComparison))
+        {
+            Console.WriteLine("Експорт скасовано: виберіть окремий CSV-файл, а не файл даних програми.");
+            return;
+        }
         bool overwrite = File.Exists(path);
         if (overwrite)
         {
