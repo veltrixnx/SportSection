@@ -156,7 +156,7 @@ internal static class Program
     {
         if (!ReadDataFile("categories.txt", out string[] categoryLines, out _) ||
             !ReadDataFile("records.txt", out string[] recordLines, out _) ||
-            !ReadDataFile("users.txt", out string[] userLines, out _)) return false;
+            !ReadDataFile("users.txt", out string[] userLines, out bool usersFileExists)) return false;
 
         int[] loadedCategoryIds = new int[SportCapacity];
         string[] loadedCategoryNames = new string[SportCapacity];
@@ -165,7 +165,7 @@ internal static class Program
         for (int i = 0; i < categoryLines.Length; i++)
         {
             if (string.IsNullOrWhiteSpace(categoryLines[i])) continue;
-            if (loadedCategoryCount == SportCapacity) { Console.WriteLine("Довідник заповнений; зайві рядки пропущено."); break; }
+            if (loadedCategoryCount == SportCapacity) { Console.WriteLine("Довідник перевищує місткість; завантаження скасовано, файли не змінено."); return false; }
             string[] parts = categoryLines[i].Split(';');
             if (parts.Length != 3 || !int.TryParse(parts[0], out int id) || id < 1 || id == int.MaxValue ||
                 !bool.TryParse(parts[2], out bool active) || string.IsNullOrWhiteSpace(DecodeField(parts[1])))
@@ -192,7 +192,7 @@ internal static class Program
         for (int i = 0; i < recordLines.Length; i++)
         {
             if (string.IsNullOrWhiteSpace(recordLines[i])) continue;
-            if (loadedCount == Capacity) { Console.WriteLine("Сховище вихованців заповнене; зайві рядки пропущено."); break; }
+            if (loadedCount == Capacity) { Console.WriteLine("Файл вихованців перевищує місткість; завантаження скасовано, файли не змінено."); return false; }
             string[] parts = recordLines[i].Split(';');
             if (parts.Length != 7 || !int.TryParse(parts[0], out int id) || id < 1 || id == int.MaxValue ||
                 !int.TryParse(parts[2], out int year) || year < 1900 || year > DateTime.Today.Year ||
@@ -232,7 +232,7 @@ internal static class Program
         for (int i = 0; i < userLines.Length; i++)
         {
             if (string.IsNullOrWhiteSpace(userLines[i])) continue;
-            if (loadedUserCount == UserCapacity) { Console.WriteLine("Сховище користувачів заповнене; зайві рядки пропущено."); break; }
+            if (loadedUserCount == UserCapacity) { Console.WriteLine("Файл користувачів перевищує місткість; завантаження скасовано, файли не змінено."); return false; }
             string[] parts = userLines[i].Split(';');
             if (parts.Length != 6 || !int.TryParse(parts[0], out int id) || id < 1 || id == int.MaxValue ||
                 !int.TryParse(parts[2], out int hash) || !bool.TryParse(parts[5], out bool active))
@@ -256,7 +256,7 @@ internal static class Program
         bool hasActiveAdmin = false;
         for (int i = 0; i < loadedUserCount; i++)
             if (loadedUserActive[i] && loadedRoles[i] == "адміністратор") hasActiveAdmin = true;
-        if (!hasActiveAdmin && (loadedUserCount > 0 || badUsers > 0 || !startup))
+        if (!hasActiveAdmin && (usersFileExists || loadedUserCount > 0 || badUsers > 0 || !startup))
         {
             Console.WriteLine("Немає активного адміністратора у файлі користувачів; завантаження скасовано, дані не замінено.");
             return false;
