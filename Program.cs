@@ -731,6 +731,16 @@ internal static class Program
         value.Clear();
     }
 
+    private static bool IsCsvHeader(string[] fields, int fieldCount)
+    {
+        if (fieldCount != CsvFieldCount) return false;
+        string[] headings = { "Номер", "Прізвище та ім'я", "Рік народження", "Код виду спорту",
+            "Вид спорту", "Розряд", "Дата вступу", "Тренувань на тиждень" };
+        for (int i = 0; i < headings.Length; i++)
+            if (!string.Equals(fields[i].Trim(), headings[i], StringComparison.OrdinalIgnoreCase)) return false;
+        return true;
+    }
+
     // Читаємо один CSV-запис, у тому числі поля з лапками і переносами рядка.
     private static bool ReadCsvRecord(StreamReader reader, out string[] fields, out int fieldCount,
         out string error, out bool multiline, ref int lineNumber, out int startLine)
@@ -845,7 +855,7 @@ internal static class Program
                     if (firstRecord)
                     {
                         firstRecord = false;
-                        if (error.Length == 0 && fieldCount == CsvFieldCount && !int.TryParse(fields[0], out _))
+                        if (error.Length == 0 && IsCsvHeader(fields, fieldCount))
                         {
                             Console.WriteLine($"Рядок {startLine}: пропущено заголовок.");
                             continue;
